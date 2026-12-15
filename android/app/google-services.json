@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "99182432904",
+    "project_id": "tarteeb48217",
+    "storage_bucket": "tarteeb48217.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:99182432904:android:6ffd8fdc0d0fd60029453d",
+        "android_client_info": {
+          "package_name": "com.mouha.tarteeb"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "99182432904-bknel7donjjeh2184tt9l0hsvt6hdsnj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.mouha.tarteeb",
+            "certificate_hash": "d3e7961820006739468476f7e73d8c65e18cae99"
+          }
+        },
+        {
+          "client_id": "99182432904-2tq6lu3lqfjattegi6luj058na7uv1fu.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAFXb-CAYdZgjwmcji0K7rdlgaD_9wKGs8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "99182432904-2tq6lu3lqfjattegi6luj058na7uv1fu.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
