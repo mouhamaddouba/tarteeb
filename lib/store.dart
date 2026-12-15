@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fit_store.dart';
 import 'logic.dart';
 
 enum Sync { local, saving, on, offline }
@@ -268,6 +269,18 @@ class AppNotifier extends Notifier<AppState> {
     _save();
   }
 
+  /// Called by the Body tab only (one way: Body → Plan). Ticks or unticks a plan task if it exists.
+  void linkDone(String id, bool done) {
+    if (state.plan?.byId[id] == null || state.prog.done.containsKey(id) == done) return;
+    if (done) {
+      state.prog.done[id] = 1;
+    } else {
+      state.prog.done.remove(id);
+    }
+    state = state.copy();
+    _save();
+  }
+
   void applyRebalance(List<RMove> moves) {
     for (final m in moves) {
       if (m.to == m.t.d) {
@@ -358,6 +371,7 @@ class AppNotifier extends Notifier<AppState> {
     _cancel();
     _root = null;
     _uid = null;
+    ref.read(fitProvider.notifier).signOut();
     await FirebaseAuth.instance.signOut();
   }
 }

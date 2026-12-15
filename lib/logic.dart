@@ -26,7 +26,11 @@ String fmtS(String s) {
   final d = pd(s);
   return '${d.day} ${MON[d.month - 1]}';
 }
-String todayStr() => ds(DateTime.now());
+/// TODAY can be overridden for local previews: --dart-define=TODAY=2027-01-20
+String todayStr() {
+  const o = String.fromEnvironment('TODAY');
+  return o.isNotEmpty ? o : ds(DateTime.now());
+}
 
 /// JS number → string for values like Math.round(x)/10.
 String jsNum(num v) => v == v.roundToDouble() ? v.round().toString() : v.toString();

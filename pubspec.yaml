@@ -28,6 +28,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/plan.json
+    - assets/fitness.json
   fonts:
     - family: Plex
       fonts:

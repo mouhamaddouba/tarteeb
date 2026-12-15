@@ -6,8 +6,11 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'fit_store.dart';
+import 'fit_ui.dart';
 import 'logic.dart';
 import 'store.dart';
 
@@ -62,11 +65,25 @@ class _HomeState extends ConsumerState<Home> {
   late final AppLifecycleListener _life;
   final _focus = FocusNode();
 
+  int tab = 0; // 0 = plan, 1 = body; remembered locally
+
   @override
   void initState() {
     super.initState();
     ref.read(appProvider.notifier).boot(widget.user);
-    _life = AppLifecycleListener(onResume: () => ref.read(appProvider.notifier).refreshToday());
+    ref.read(fitProvider.notifier).boot(widget.user);
+    SharedPreferences.getInstance().then((sp) {
+      if (mounted) setState(() => tab = sp.getInt('tarteeb.tab') ?? 0);
+    });
+    _life = AppLifecycleListener(onResume: () {
+      ref.read(appProvider.notifier).refreshToday();
+      ref.read(fitProvider.notifier).refreshToday();
+    });
+  }
+
+  void setTab(int t) {
+    setState(() => tab = t);
+    SharedPreferences.getInstance().then((sp) => sp.setInt('tarteeb.tab', t));
   }
 
   @override
@@ -80,6 +97,8 @@ class _HomeState extends ConsumerState<Home> {
   Widget build(BuildContext context) {
     final s = ref.watch(appProvider);
     final n = ref.read(appProvider.notifier);
+    final fs = ref.watch(fitProvider);
+    final fn = ref.read(fitProvider.notifier);
     return Scaffold(
       body: Stack(children: [
         SafeArea(
@@ -89,22 +108,33 @@ class _HomeState extends ConsumerState<Home> {
               constraints: const BoxConstraints(maxWidth: 640),
               child: CallbackShortcuts(
                 bindings: {
-                  const SingleActivator(LogicalKeyboardKey.arrowLeft): () => n.step(1),
-                  const SingleActivator(LogicalKeyboardKey.arrowRight): () => n.step(-1),
+                  const SingleActivator(LogicalKeyboardKey.arrowLeft): () => tab == 0 ? n.step(1) : fn.step(1),
+                  const SingleActivator(LogicalKeyboardKey.arrowRight): () => tab == 0 ? n.step(-1) : fn.step(-1),
                 },
                 child: Focus(
                   focusNode: _focus,
                   autofocus: true,
-                  child: s.plan == null
+                  child: s.plan == null || (tab == 1 && fs.plan == null)
                       ? const Center(child: CircularProgressIndicator())
-                      : CustomScrollView(slivers: [
-                          SliverPersistentHeader(pinned: true, delegate: _HeaderDelegate(s, widget.user)),
-                          SliverToBoxAdapter(child: Strip(s)),
-                          SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
-                            sliver: SliverToBoxAdapter(child: DayView(s)),
-                          ),
-                        ]),
+                      : tab == 0
+                          ? CustomScrollView(key: const PageStorageKey('plan'), slivers: [
+                              SliverPersistentHeader(pinned: true, delegate: _HeaderDelegate(s, widget.user)),
+                              SliverToBoxAdapter(child: TabSwitch(tab: tab, onChanged: setTab)),
+                              SliverToBoxAdapter(child: Strip(s)),
+                              SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                                sliver: SliverToBoxAdapter(child: DayView(s)),
+                              ),
+                            ])
+                          : CustomScrollView(key: const PageStorageKey('body'), slivers: [
+                              SliverPersistentHeader(pinned: true, delegate: FitHeaderDelegate(fs, widget.user)),
+                              SliverToBoxAdapter(child: TabSwitch(tab: tab, onChanged: setTab)),
+                              SliverToBoxAdapter(child: FitStrip(fs)),
+                              SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                                sliver: SliverToBoxAdapter(child: FitDayView(fs)),
+                              ),
+                            ]),
                 ),
               ),
             ),
@@ -225,14 +255,49 @@ class RingPainter extends CustomPainter {
 const _ext = 52.0; // 46 px station + 6 px gap
 const _lead = 16.0;
 
-class Strip extends ConsumerStatefulWidget {
+/// The plan tab's strip: progress per day and a red dot on days with late tasks.
+class Strip extends ConsumerWidget {
   final AppState s;
   const Strip(this.s, {super.key});
+
   @override
-  ConsumerState<Strip> createState() => _StripState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = s.calc!, plan = s.plan!;
+    final lateDays = c.lateList().map(c.eff).toSet();
+    final perDay = <String, (int, int)>{};
+    for (final t in plan.tasks) {
+      if (!Calc.real(t)) continue;
+      final e = c.eff(t);
+      final v = perDay[e] ?? (0, 0);
+      perDay[e] = (v.$1 + (c.isDone(t) ? 1 : 0), v.$2 + 1);
+    }
+    return MetroStrip(
+      dates: plan.dates,
+      sel: s.sel,
+      today: s.today,
+      data: (d) {
+        final (dn, n) = perDay[d] ?? (0, 0);
+        return (p: n == 0 ? 0.0 : dn / n, full: n > 0 && dn == n, late: lateDays.contains(d), moon: false);
+      },
+      onTap: (d) => ref.read(appProvider.notifier).select(d),
+    );
+  }
 }
 
-class _StripState extends ConsumerState<Strip> {
+typedef StationData = ({double p, bool full, bool late, bool moon});
+
+/// The metro day strip, shared by both tabs: snaps, and auto-centers on the selected day.
+class MetroStrip extends StatefulWidget {
+  final List<String> dates;
+  final String sel, today;
+  final StationData Function(String) data;
+  final ValueChanged<String> onTap;
+  const MetroStrip({super.key, required this.dates, required this.sel, required this.today, required this.data, required this.onTap});
+  @override
+  State<MetroStrip> createState() => _MetroStripState();
+}
+
+class _MetroStripState extends State<MetroStrip> {
   final ctrl = ScrollController();
   String? centered;
 
@@ -244,7 +309,7 @@ class _StripState extends ConsumerState<Strip> {
 
   void center(bool smooth) {
     if (!ctrl.hasClients) return;
-    final i = widget.s.plan!.dates.indexOf(widget.s.sel);
+    final i = widget.dates.indexOf(widget.sel);
     if (i < 0) return;
     final pos = ctrl.position;
     final t = (_lead + i * _ext + _ext / 2 - pos.viewportDimension / 2).clamp(0.0, pos.maxScrollExtent);
@@ -257,20 +322,12 @@ class _StripState extends ConsumerState<Strip> {
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.s, c = s.calc!, plan = s.plan!;
-    if (centered != s.sel) {
+    if (centered != widget.sel) {
       final smooth = centered != null;
-      centered = s.sel;
+      centered = widget.sel;
       WidgetsBinding.instance.addPostFrameCallback((_) => center(smooth));
     }
-    final lateDays = c.lateList().map(c.eff).toSet();
-    final perDay = <String, (int, int)>{};
-    for (final t in plan.tasks) {
-      if (!Calc.real(t)) continue;
-      final e = c.eff(t);
-      final v = perDay[e] ?? (0, 0);
-      perDay[e] = (v.$1 + (c.isDone(t) ? 1 : 0), v.$2 + 1);
-    }
+    final dates = widget.dates;
     return SizedBox(
       height: 86,
       child: ListView.builder(
@@ -279,20 +336,20 @@ class _StripState extends ConsumerState<Strip> {
         physics: const SnapPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: _lead),
         itemExtent: _ext,
-        itemCount: plan.dates.length,
+        itemCount: dates.length,
         itemBuilder: (_, i) {
-          final d = plan.dates[i];
-          final (dn, n) = perDay[d] ?? (0, 0);
+          final d = dates[i], x = widget.data(d);
           return Station(
             d: d,
-            p: n == 0 ? 0 : dn / n,
-            full: n > 0 && dn == n,
-            sel: d == s.sel,
-            today: d == s.today,
+            p: x.p,
+            full: x.full,
+            sel: d == widget.sel,
+            today: d == widget.today,
             first: i == 0,
-            last: i == plan.dates.length - 1,
-            late: lateDays.contains(d),
-            onTap: () => ref.read(appProvider.notifier).select(d),
+            last: i == dates.length - 1,
+            late: x.late,
+            moon: x.moon,
+            onTap: () => widget.onTap(d),
           );
         },
       ),
@@ -303,9 +360,9 @@ class _StripState extends ConsumerState<Strip> {
 class Station extends StatelessWidget {
   final String d;
   final double p;
-  final bool full, sel, today, first, last, late;
+  final bool full, sel, today, first, last, late, moon;
   final VoidCallback onTap;
-  const Station({super.key, required this.d, required this.p, required this.full, required this.sel, required this.today, required this.first, required this.last, required this.late, required this.onTap});
+  const Station({super.key, required this.d, required this.p, required this.full, required this.sel, required this.today, required this.first, required this.last, required this.late, this.moon = false, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -366,10 +423,28 @@ class Station extends StatelessWidget {
           ),
           if (late)
             const PositionedDirectional(top: top - 2, end: 5, child: Dot(Pal.late, size: 8)),
+          if (moon)
+            PositionedDirectional(top: top + labH + gap - 4, start: 3, child: CustomPaint(size: const Size(10, 10), painter: CrescentPainter(Pal.amber, pal.bg))),
         ]),
       ),
     );
   }
+}
+
+/// Small crescent: a disk with an offset disk of the background colour cut out.
+class CrescentPainter extends CustomPainter {
+  final Color c, bg;
+  CrescentPainter(this.c, this.bg);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width / 2, ctr = size.center(Offset.zero);
+    final moon = Path()..addOval(Rect.fromCircle(center: ctr, radius: r));
+    final cut = Path()..addOval(Rect.fromCircle(center: ctr.translate(r * .55, -r * .25), radius: r * .85));
+    canvas.drawPath(Path.combine(PathOperation.difference, moon, cut), Paint()..color = c);
+  }
+
+  @override
+  bool shouldRepaint(CrescentPainter o) => o.c != c || o.bg != bg;
 }
 
 class ConicPainter extends CustomPainter {
@@ -1051,9 +1126,9 @@ class TickPainter extends CustomPainter {
 }
 
 // ---------- sheets ----------
-Future<void> openSheet(BuildContext context, WidgetBuilder body, {WidgetBuilder? actions}) {
+Future<T?> openSheet<T>(BuildContext context, WidgetBuilder body, {WidgetBuilder? actions}) {
   final p = Pal.ctx(context);
-  return showModalBottomSheet(
+  return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
     backgroundColor: p.bg,
@@ -1335,6 +1410,7 @@ void showMenuSheet(BuildContext context, User? user) {
       const SizedBox(height: 14),
       opt('↓', 'استيراد ملف خطة', 'ملف JSON بيبعتلك ياه Claude. بيستبدل الخطة وبيحافظ على يلي علّمته', n.importPlan),
       opt('⇣', 'استيراد تقدّم', 'ملف التصدير من نسخة الـHTML أو من هون. بيدمج يلي خلص ويلي تأجّل', n.importProgress),
+      opt('♥', 'استيراد خطة التمارين', 'ملف JSON لخطة الجسم. إذا نفس الرقم، بيحافظ على كل يلي سجّلته', container.read(fitProvider.notifier).importPlan),
       opt('↑', 'تصدير تقدّمي', 'ملف فيه يلي خلص ويلي تأجّل، لتبعته لـClaude', n.exportProgress),
       opt('⧉', 'نسخ ملخص المتأخر', 'نص جاهز تلصقه بمحادثة جديدة لنخطط المرحلة الجاية', n.copyLateSummary),
       opt('⎋', 'تسجيل الخروج', ltr(user?.email ?? ''), n.signOut),
