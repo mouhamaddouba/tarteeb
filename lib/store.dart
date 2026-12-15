@@ -343,6 +343,8 @@ class AppNotifier extends Notifier<AppState> {
   Future<void> copyLateSummary() => _copy(c.lateSummaryText(), 'انسخ الملخص — الصقه لـClaude');
   Future<void> copyTask(Task t) => _copy(c.taskCopyText(t), 'انسخت — الصقها بالمحادثة وكمّل سؤالك');
 
+  Future<void> copyText(String txt, String ok) => _copy(txt, ok);
+
   Future<void> _copy(String txt, String ok) async {
     try {
       await Clipboard.setData(ClipboardData(text: txt));

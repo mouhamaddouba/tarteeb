@@ -411,3 +411,28 @@ List<MdBlock> md(String src) {
   }
   return out;
 }
+
+/// Plain text of a task's details: title, the det text without markdown, then the link URLs.
+String detailPlainText(String title, String det, String? link) {
+  final urls = <String>[if (link != null) link];
+  final blocks = <String>[];
+  String inl(List<MdInline> xs) => xs.map((x) {
+        if (x.href != null) {
+          if (!urls.contains(x.href)) urls.add(x.href!);
+          return x.text.endsWith(' ↗') ? x.text.substring(0, x.text.length - 2) : x.text;
+        }
+        return x.text;
+      }).join();
+  for (final b in md(det)) {
+    switch (b.kind) {
+      case MdKind.h:
+      case MdKind.p:
+        blocks.add(inl(b.items[0]));
+      case MdKind.ul:
+        blocks.add(b.items.map((i) => '- ${inl(i)}').join('\n'));
+      case MdKind.ol:
+        blocks.add([for (var i = 0; i < b.items.length; i++) '${i + 1}. ${inl(b.items[i])}'].join('\n'));
+    }
+  }
+  return [title, if (blocks.isNotEmpty) blocks.join('\n\n'), if (urls.isNotEmpty) urls.join('\n')].join('\n\n');
+}

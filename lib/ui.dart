@@ -1125,7 +1125,9 @@ void showDetail(BuildContext context, String id) {
       final lk = plan.linkOf(t), e = c.eff(t), mv = s.prog.moved[t.id];
       final tr = t.k.isNotEmpty ? plan.track[t.k] : null;
       final det = '${plan.det[t.dk] ?? ''}';
-      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      // SelectionArea: long-press (Android) or drag (web) to select and copy any part.
+      return SelectionArea(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(bidi(t.t), style: h3(p)),
         const SizedBox(height: 6),
         Text('${fmt(e)}${mv != null ? ' · مؤجلة من ${fmtS(t.d)}' : ''} · رقم المهمة ${ltr(t.id)}', style: hint(p)),
@@ -1142,7 +1144,7 @@ void showDetail(BuildContext context, String id) {
         const SizedBox(height: 12),
         if (lk != null) LinkText(lk.$1, lk.$2),
         if (det.isNotEmpty) MdView(det) else Text('ما في تفاصيل إضافية لهالمهمة.', style: hint(p)),
-      ]);
+      ]));
     }),
     actions: (ctx) => Consumer(builder: (ctx, ref, _) {
       final s = ref.watch(appProvider), c = s.calc!;
@@ -1161,6 +1163,10 @@ void showDetail(BuildContext context, String id) {
         if (!t.f && !done) ActBtn('أجّلها لبكرا', onTap: () => go('tmr')),
         if (mv != null) ActBtn('رجّعها لموعدها', onTap: () => go('back')),
         ActBtn('نسخ لـClaude', onTap: () => n.copyTask(t)),
+        ActBtn('نسخ النص', onTap: () {
+          final plan = s.plan!;
+          n.copyText(detailPlainText(t.t, '${plan.det[t.dk] ?? ''}', plan.linkOf(t)?.$2), 'انسخ النص');
+        }),
       ]);
     }),
   );
