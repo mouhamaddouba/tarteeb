@@ -66,6 +66,8 @@ class AppNotifier extends Notifier<AppState> {
     _planSub?.cancel();
     _progSub?.cancel();
     _saveT?.cancel();
+    _offlineT?.cancel();
+    _offlineT = null;
   }
 
   Calc get c => state.calc!;
@@ -168,7 +170,21 @@ class AppNotifier extends Notifier<AppState> {
     }, onError: (_) => _setSync(Sync.offline));
   }
 
+  Timer? _offlineT;
+
+  /// Firestore is slow to notice a dropped connection, so a write that the
+  /// server hasn't acknowledged after 4 s is shown as "no connection".
   void _setSync(Sync v) {
+    if (v == Sync.saving) {
+      _offlineT ??= Timer(const Duration(seconds: 4), () {
+        _offlineT = null;
+        if (state.sync == Sync.saving) state = state.copy(sync: Sync.offline);
+      });
+      if (state.sync == Sync.offline) return; // stay "offline" until the server answers
+    } else {
+      _offlineT?.cancel();
+      _offlineT = null;
+    }
     if (state.sync != v) state = state.copy(sync: v);
   }
 
