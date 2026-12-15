@@ -288,7 +288,8 @@ class _FitDayViewState extends ConsumerState<FitDayView> with SingleTickerProvid
   Widget _todayCard(BuildContext context, FitState s, String d) {
     final p = Pal.ctx(context), plan = s.plan!, c = s.calc!, t = plan.targets(d);
     final k = c.kcal(d), pr = c.protein(d), st = s.log.steps[d] ?? 0, cfg = plan.cfg(d);
-    final parts = [c.trainOk(d), c.stepsOk(d), c.kcalOk(d)];
+    final future = d.compareTo(s.today) > 0; // no score for days that haven't happened yet
+    final parts = future ? [false, false, false] : [c.trainOk(d), c.stepsOk(d), c.kcalOk(d)];
     return FCard(
       child: Row(children: [
         SizedBox(
@@ -296,7 +297,7 @@ class _FitDayViewState extends ConsumerState<FitDayView> with SingleTickerProvid
           height: 64,
           child: CustomPaint(
             painter: SegRingPainter(parts, Pal.ok, p.hair),
-            child: Center(child: Text('${c.score(d)}/3', style: numS(15, FontWeight.w800, p.ink))),
+            child: Center(child: Text(future ? '—' : '${c.score(d)}/3', style: numS(15, FontWeight.w800, p.ink))),
           ),
         ),
         const SizedBox(width: 14),
