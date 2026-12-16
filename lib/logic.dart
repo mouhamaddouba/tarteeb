@@ -147,12 +147,44 @@ class Plan {
   }
 }
 
+/// My own item on a day (progress.custom[date]). Never counted, never late, never rebalanced.
+class CItem {
+  final String id;
+  String t, kind; // kind: 'fixed' (default) | 'task'
+  String? group, time, note; // time: "HH:mm"
+  CItem({required this.id, required this.t, this.kind = 'fixed', this.group, this.time, this.note});
+  bool get isTask => kind == 'task';
+
+  static String? _s(dynamic v) => v is String && v.trim().isNotEmpty ? v.trim() : null;
+  static CItem? of(dynamic m) {
+    if (m is! Map || m['id'] is! String || _s(m['t']) == null) return null;
+    return CItem(id: m['id'], t: _s(m['t'])!, kind: m['kind'] == 'task' ? 'task' : 'fixed', group: _s(m['group']), time: _s(m['time']), note: _s(m['note']));
+  }
+
+  Map<String, dynamic> toJson() => {'id': id, 't': t, 'kind': kind, if (group != null) 'group': group, if (time != null) 'time': time, if (note != null) 'note': note};
+}
+
 class Prog {
   final Map<String, int> done;
   final Map<String, String> moved;
-  Prog([Map<String, int>? done, Map<String, String>? moved])
+  final Map<String, List<CItem>> custom;
+  Prog([Map<String, int>? done, Map<String, String>? moved, Map<String, List<CItem>>? custom])
       : done = done ?? {},
-        moved = moved ?? {};
+        moved = moved ?? {},
+        custom = custom ?? {};
+
+  List<CItem> customOf(String d) => custom[d] ?? const [];
+
+  /// Group names I used, most recent day first.
+  List<String> recentGroups() {
+    final out = <String>[];
+    for (final d in custom.keys.toList()..sort((a, b) => b.compareTo(a))) {
+      for (final x in custom[d]!.reversed) {
+        if (x.group != null && !out.contains(x.group)) out.add(x.group!);
+      }
+    }
+    return out;
+  }
 
   factory Prog.fromJson(dynamic j) {
     final p = Prog();
@@ -169,11 +201,23 @@ class Prog {
     }
     final m = j['moved'];
     if (m is Map) m.forEach((k, v) => p.moved['$k'] = '$v');
+    final cu = j['custom'];
+    if (cu is Map) {
+      cu.forEach((k, v) {
+        if (v is! List) return;
+        final xs = [for (final x in v) ?CItem.of(x)];
+        if (xs.isNotEmpty) p.custom['$k'] = xs;
+      });
+    }
     return p;
   }
 
-  Map<String, dynamic> toJson() => {'done': Map.of(done), 'moved': Map.of(moved)};
-  bool get isEmpty => done.isEmpty && moved.isEmpty;
+  Map<String, dynamic> toJson() => {
+        'done': Map.of(done),
+        'moved': Map.of(moved),
+        'custom': {for (final e in custom.entries) e.key: [for (final x in e.value) x.toJson()]},
+      };
+  bool get isEmpty => done.isEmpty && moved.isEmpty && custom.isEmpty;
 }
 
 class RMove {

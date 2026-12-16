@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'fit_store.dart';
+import 'custom_ui.dart';
 import 'fit_ui.dart';
 import 'logic.dart';
 import 'store.dart';
@@ -615,6 +616,57 @@ class _DayViewState extends ConsumerState<DayView> with SingleTickerProviderStat
     final note = plan.noteOf(d);
     final shS = TextStyle(fontSize: 13, color: p.mut, fontWeight: FontWeight.w600);
 
+    // My own items (part 3): never counted in dn/r, never late. A group named like a plan
+    // category also holds that day's plan tasks of the category (they keep their behaviour).
+    final mine = s.prog.customOf(d);
+    final myTasks = mine.where((x) => x.isTask).toList(), myFixed = mine.where((x) => !x.isTask).toList();
+    final tGroups = {for (final x in myTasks) ?x.group}.toList(), fGroups = {for (final x in myFixed) ?x.group}.toList();
+    bool inG(Task t, List<String> gs) => gs.contains(plan.catOf(t.c).$1);
+    bool cDone(CItem x) => s.prog.done.containsKey(x.id);
+    List<CItem> undoneFirst(Iterable<CItem> xs) => ssort(xs, (CItem a, CItem b) => (cDone(a) ? 1 : 0) - (cDone(b) ? 1 : 0));
+    final todoU = todo.where((t) => !inG(t, tGroups)).toList(), dnU = dn.where((t) => !inG(t, tGroups)).toList();
+    final fxU = fx.where((t) => !inG(t, fGroups)).toList();
+    final myLoose = undoneFirst(myTasks.where((x) => x.group == null));
+    Widget gap(List<Widget> ws) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var i = 0; i < ws.length; i++) Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : 8), child: ws[i]),
+        ]);
+    Widget taskGroup(String g) {
+      final pt = ssort(r.where((t) => plan.catOf(t.c).$1 == g), (Task a, Task b) => (c.isDone(a) ? 1 : 0) - (c.isDone(b) ? 1 : 0));
+      final ct = undoneFirst(myTasks.where((x) => x.group == g));
+      return GroupCard(
+        key: ValueKey('gt$g'),
+        keyName: 'tasks:$g',
+        title: g,
+        done: pt.where(c.isDone).length + ct.where(cDone).length,
+        total: pt.length + ct.length,
+        child: gap([
+          for (final t in pt) TaskCard(t: t, mode: '', s: s),
+          for (final x in ct) CustomTaskCard(d: d, x: x, done: cDone(x)),
+        ]),
+      );
+    }
+
+    List<Widget> chips(Iterable<Task> pf, Iterable<CItem> cf) {
+      final sorted = sortFixed(cf);
+      return [
+        for (final x in sorted.where((x) => x.time != null)) CustomChip(d: d, x: x, done: cDone(x)),
+        for (final t in pf) FixedChip(t: t, done: c.isDone(t)),
+        for (final x in sorted.where((x) => x.time == null)) CustomChip(d: d, x: x, done: cDone(x)),
+      ];
+    }
+
+    Widget fixedGroup(String g) {
+      final pf = fx.where((t) => plan.catOf(t.c).$1 == g).toList(), cf = myFixed.where((x) => x.group == g).toList();
+      return GroupCard(
+        key: ValueKey('gf$g'),
+        keyName: 'fixed:$g',
+        title: g,
+        done: pf.where(c.isDone).length + cf.where(cDone).length,
+        total: pf.length + cf.length,
+        child: Wrap(spacing: 8, runSpacing: 8, children: chips(pf, cf)),
+      );
+    }
+
     Widget list(List<Task> ts, [String mode = '']) => Column(children: [
           for (var i = 0; i < ts.length; i++)
             Padding(
@@ -639,6 +691,19 @@ class _DayViewState extends ConsumerState<DayView> with SingleTickerProviderStat
             ]),
           ),
           Text('${dn.length}/${r.length}', style: numS(15, FontWeight.w700, p.mut)),
+          const SizedBox(width: 6),
+          Tooltip(
+            message: 'ضيف شي لهاليوم',
+            child: Material(
+              color: p.card,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => showCustomSheet(context, d),
+                child: SizedBox(width: 40, height: 40, child: Center(child: Text('+', style: TextStyle(fontSize: 22, height: 1, color: p.ink, fontWeight: FontWeight.w600)))),
+              ),
+            ),
+          ),
         ]),
       ),
       Text.rich(
@@ -692,8 +757,15 @@ class _DayViewState extends ConsumerState<DayView> with SingleTickerProviderStat
             list(late, 'late'),
           ]),
         ),
-      if (todo.isNotEmpty)
-        Padding(padding: const EdgeInsets.only(bottom: 18), child: list(todo))
+      if (tGroups.isNotEmpty || todoU.isNotEmpty || myLoose.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 18),
+          child: gap([
+            for (final g in tGroups) taskGroup(g),
+            if (todoU.isNotEmpty) list(todoU),
+            for (final x in myLoose) CustomTaskCard(key: ValueKey('ct${x.id}'), d: d, x: x, done: cDone(x)),
+          ]),
+        )
       else if (r.isEmpty)
         Padding(
           padding: const EdgeInsets.only(bottom: 18),
@@ -706,22 +778,26 @@ class _DayViewState extends ConsumerState<DayView> with SingleTickerProviderStat
           onToggle: (v) => setState(() => sugOpen = v),
           child: list(sug, 'pull'),
         ),
-      if (dn.isNotEmpty)
+      if (dnU.isNotEmpty)
         Coll(
-          title: 'خلصت (${dn.length})',
+          title: 'خلصت (${dnU.length})',
           open: s.openDone,
           onToggle: n.setOpenDone,
-          child: list(dn),
+          child: list(dnU),
         ),
-      if (fx.isNotEmpty)
+      if (fx.isNotEmpty || myFixed.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(bottom: 18),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(2, 0, 2, 8),
-              child: Text('الثوابت · ${fx.where(c.isDone).length}/${fx.length}', style: shS),
+              child: Text(fx.isEmpty ? 'الثوابت' : 'الثوابت · ${fx.where(c.isDone).length}/${fx.length}', style: shS),
             ),
-            Wrap(spacing: 8, runSpacing: 8, children: [for (final t in fx) FixedChip(t: t, done: c.isDone(t))]),
+            gap([
+              for (final g in fGroups) fixedGroup(g),
+              if (fxU.isNotEmpty || myFixed.any((x) => x.group == null))
+                Wrap(spacing: 8, runSpacing: 8, children: chips(fxU, myFixed.where((x) => x.group == null))),
+            ]),
           ]),
         ),
     ]);

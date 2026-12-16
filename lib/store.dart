@@ -269,6 +269,62 @@ class AppNotifier extends Notifier<AppState> {
     _save();
   }
 
+  // ---------- my own items (progress.custom) ----------
+  /// Adds or replaces (same id) an item on day d.
+  void saveCustom(String d, CItem x) {
+    final l = state.prog.custom.putIfAbsent(d, () => []);
+    final i = l.indexWhere((y) => y.id == x.id);
+    if (i >= 0) {
+      l[i] = x;
+    } else {
+      l.add(x);
+    }
+    state = state.copy();
+    _save();
+  }
+
+  void deleteCustom(String d, String id) {
+    final l = state.prog.custom[d];
+    l?.removeWhere((y) => y.id == id);
+    if (l != null && l.isEmpty) state.prog.custom.remove(d);
+    state.prog.done.remove(id);
+    state = state.copy();
+    _save();
+  }
+
+  void moveCustom(String from, String to, String id) {
+    if (from == to) return;
+    final l = state.prog.custom[from];
+    final x = l?.firstWhere((y) => y.id == id);
+    if (x == null) return;
+    l!.remove(x);
+    if (l.isEmpty) state.prog.custom.remove(from);
+    state.prog.custom.putIfAbsent(to, () => []).add(x);
+    state = state.copy();
+    _save();
+    toast('انتقلت لـ${fmtS(to)}');
+  }
+
+  /// Ticks one of my items (same done map as plan tasks).
+  void toggleCustom(String id) {
+    if (state.prog.done.remove(id) == null) {
+      state.prog.done[id] = 1;
+      HapticFeedback.lightImpact();
+      popId = id;
+      popAt = DateTime.now();
+    }
+    state = state.copy();
+    _save();
+  }
+
+  /// Collapsed group cards, remembered on this device ("tasks:Duininus", "fixed:زيارات").
+  late final Set<String> collapsed = {...?_sp?.getStringList('tarteeb.collapsed')};
+  void toggleGroup(String key) {
+    if (!collapsed.remove(key)) collapsed.add(key);
+    _sp?.setStringList('tarteeb.collapsed', collapsed.toList());
+    state = state.copy();
+  }
+
   /// Called by the Body tab only (one way: Body → Plan). Ticks or unticks a plan task if it exists.
   void linkDone(String id, bool done) {
     if (state.plan?.byId[id] == null || state.prog.done.containsKey(id) == done) return;
