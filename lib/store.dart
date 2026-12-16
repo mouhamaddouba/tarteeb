@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fit_store.dart';
 import 'logic.dart';
+import 'quran_store.dart';
 
 enum Sync { local, saving, on, offline }
 
@@ -428,6 +429,7 @@ class AppNotifier extends Notifier<AppState> {
     _root = null;
     _uid = null;
     ref.read(fitProvider.notifier).signOut();
+    ref.read(quranProvider.notifier).signOut();
     await FirebaseAuth.instance.signOut();
   }
 }

@@ -13,6 +13,8 @@ import 'fit_store.dart';
 import 'custom_ui.dart';
 import 'fit_ui.dart';
 import 'logic.dart';
+import 'quran_store.dart';
+import 'quran_ui.dart';
 import 'store.dart';
 
 // ---------- look ----------
@@ -66,19 +68,21 @@ class _HomeState extends ConsumerState<Home> {
   late final AppLifecycleListener _life;
   final _focus = FocusNode();
 
-  int tab = 0; // 0 = plan, 1 = body; remembered locally
+  int tab = 0; // 0 = plan, 1 = body, 2 = quran; remembered locally
 
   @override
   void initState() {
     super.initState();
     ref.read(appProvider.notifier).boot(widget.user);
     ref.read(fitProvider.notifier).boot(widget.user);
+    ref.read(quranProvider.notifier).boot(widget.user);
     SharedPreferences.getInstance().then((sp) {
       if (mounted) setState(() => tab = sp.getInt('tarteeb.tab') ?? 0);
     });
     _life = AppLifecycleListener(onResume: () {
       ref.read(appProvider.notifier).refreshToday();
       ref.read(fitProvider.notifier).refreshToday();
+      ref.read(quranProvider.notifier).refreshToday();
     });
   }
 
@@ -100,6 +104,7 @@ class _HomeState extends ConsumerState<Home> {
     final n = ref.read(appProvider.notifier);
     final fs = ref.watch(fitProvider);
     final fn = ref.read(fitProvider.notifier);
+    final qs = ref.watch(quranProvider);
     return Scaffold(
       body: Stack(children: [
         SafeArea(
@@ -115,9 +120,18 @@ class _HomeState extends ConsumerState<Home> {
                 child: Focus(
                   focusNode: _focus,
                   autofocus: true,
-                  child: s.plan == null || (tab == 1 && fs.plan == null)
+                  child: s.plan == null || (tab == 1 && fs.plan == null) || (tab == 2 && qs.plan == null)
                       ? const Center(child: CircularProgressIndicator())
-                      : tab == 0
+                      : tab == 2
+                          ? CustomScrollView(key: const PageStorageKey('quran'), slivers: [
+                              SliverPersistentHeader(pinned: true, delegate: QuranHeaderDelegate(qs, widget.user)),
+                              SliverToBoxAdapter(child: TabSwitch(tab: tab, onChanged: setTab)),
+                              SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                                sliver: SliverToBoxAdapter(child: QuranView(qs)),
+                              ),
+                            ])
+                          : tab == 0
                           ? CustomScrollView(key: const PageStorageKey('plan'), slivers: [
                               SliverPersistentHeader(pinned: true, delegate: _HeaderDelegate(s, widget.user)),
                               SliverToBoxAdapter(child: TabSwitch(tab: tab, onChanged: setTab)),

@@ -30,6 +30,7 @@ flutter:
   assets:
     - assets/plan.json
     - assets/fitness.json
+    - assets/quran.json
   fonts:
     - family: Plex
       fonts:

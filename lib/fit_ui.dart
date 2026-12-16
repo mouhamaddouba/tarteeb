@@ -44,7 +44,7 @@ class TabSwitch extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(99)),
-        child: Row(children: [seg(0, 'الخطة'), seg(1, 'الجسم')]),
+        child: Row(children: [seg(0, 'الخطة'), seg(1, 'الجسم'), seg(2, 'القرآن')]),
       ),
     );
   }
