@@ -19,7 +19,7 @@ Future<void> main() async {
 
 /// App Check (needed by AI Logic once it is enforced). Android: a fixed debug token registered in the
 /// console, passed at build time (--dart-define-from-file=secrets.json, kept out of git).
-/// Web: reCAPTCHA v3 (the site key is public). A failure here never blocks the app.
+/// Web: Fraud Defense / reCAPTCHA Enterprise (classic v3 can no longer be registered; the site key is public). A failure here never blocks the app.
 const _debugToken = String.fromEnvironment('APPCHECK_DEBUG_TOKEN');
 const _recaptchaKey = String.fromEnvironment('RECAPTCHA_SITE_KEY');
 
@@ -27,7 +27,7 @@ Future<void> _appCheck() async {
   try {
     if (kIsWeb) {
       if (_recaptchaKey.isEmpty) return;
-      await FirebaseAppCheck.instance.activate(providerWeb: ReCaptchaV3Provider(_recaptchaKey));
+      await FirebaseAppCheck.instance.activate(providerWeb: ReCaptchaEnterpriseProvider(_recaptchaKey));
     } else if (_debugToken.isNotEmpty) {
       await FirebaseAppCheck.instance.activate(providerAndroid: const AndroidDebugProvider(debugToken: _debugToken));
     }
