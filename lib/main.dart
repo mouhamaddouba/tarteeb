@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -12,7 +13,29 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   FirebaseFirestore.instance.settings = const Settings(persistenceEnabled: true, cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED);
+  await _appCheck();
   runApp(const ProviderScope(child: TarteebApp()));
+}
+
+/// App Check (needed by AI Logic once it is enforced). Android: a fixed debug token registered in the
+/// console, passed at build time (--dart-define-from-file=secrets.json, kept out of git).
+/// Web: reCAPTCHA v3 (the site key is public). A failure here never blocks the app.
+const _debugToken = String.fromEnvironment('APPCHECK_DEBUG_TOKEN');
+const _recaptchaKey = String.fromEnvironment('RECAPTCHA_SITE_KEY');
+
+Future<void> _appCheck() async {
+  try {
+    if (kIsWeb) {
+      if (_recaptchaKey.isEmpty) return;
+      await FirebaseAppCheck.instance.activate(providerWeb: ReCaptchaV3Provider(_recaptchaKey));
+    } else if (_debugToken.isNotEmpty) {
+      await FirebaseAppCheck.instance.activate(providerAndroid: const AndroidDebugProvider(debugToken: _debugToken));
+    }
+    // Diagnostic only (not awaited): tells whether the console accepts this device.
+    FirebaseAppCheck.instance.getToken().then((t) => debugPrint('tarteeb.appcheck: token ${t == null ? 'none' : 'ok'}'), onError: (e) => debugPrint('tarteeb.appcheck: $e'));
+  } catch (e) {
+    debugPrint('tarteeb.appcheck: $e');
+  }
 }
 
 ThemeData theme(Brightness b) {

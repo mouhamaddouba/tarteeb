@@ -20,15 +20,18 @@ flutter run                                         # Android device
 
 ## Build the APK
 
+The App Check debug token (registered in the console for the Android app) lives in `secrets.json`, which is git-ignored:
+`{"APPCHECK_DEBUG_TOKEN": "..."}`. Build with it, or "احسبلي" stops working once App Check is enforced.
+
 ```sh
-flutter build apk --release
+flutter build apk --release --dart-define-from-file=secrets.json
 # → build/app/outputs/flutter-apk/app-release.apk
 ```
 
 ## Deploy the web build to GitHub Pages
 
 ```sh
-flutter build web --release --base-href /tarteeb/
+flutter build web --release --base-href /tarteeb/ --dart-define=RECAPTCHA_SITE_KEY=<site key>
 cd build/web
 git init -b gh-pages && git add -A && git commit -m "deploy"
 git push -f https://github.com/mouhamaddouba/tarteeb.git gh-pages
