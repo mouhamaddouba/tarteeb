@@ -813,7 +813,7 @@ Future<void> showMealSheet(BuildContext context, String d, int i) async {
     ...?cm?.lines,
     if (old != null && (old.kcal > 0 || old.p > 0)) MealLine(old.t, '', 1, old.kcal.toDouble(), old.p.toDouble()),
   ];
-  var showCustom = isCustom, tapped = false, busy = false;
+  var showCustom = isCustom, tapped = false, busy = false, saved = cur != null;
   String? aiMsg;
   final r = await openSheet<String>(context, (ctx) {
     final p = Pal.ctx(ctx);
@@ -852,6 +852,7 @@ Future<void> showMealSheet(BuildContext context, String d, int i) async {
         final ls = lines.where((l) => l.q > 0).toList();
         if (text.isEmpty && ls.isEmpty) return;
         container.read(fitProvider.notifier).setMeal(d, slot.id, CustomMeal(ls, text, est: est && ls.isNotEmpty).toJson());
+        saved = true;
       }
 
       Future<void> estimate() async {
@@ -992,7 +993,7 @@ Future<void> showMealSheet(BuildContext context, String d, int i) async {
             ),
           ),
         ),
-        if (cur != null)
+        if (saved)
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Align(
