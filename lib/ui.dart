@@ -1136,16 +1136,29 @@ Future<T?> openSheet<T>(BuildContext context, WidgetBuilder body, {WidgetBuilder
     constraints: const BoxConstraints(maxWidth: 640),
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
     builder: (ctx) {
+      // Rule 1: the sheet sits above the keyboard, its body scrolls, and the
+      // focused field is scrolled into view (EditableText does that once the
+      // scroll view has the reduced height).
       final mq = MediaQuery.of(ctx);
-      return ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: mq.size.height * .88),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(18, 10, 18, 22 + mq.padding.bottom),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Center(child: Container(width: 40, height: 5, margin: const EdgeInsets.only(bottom: 12), decoration: BoxDecoration(color: p.hair, borderRadius: BorderRadius.circular(9)))),
-            Flexible(child: SingleChildScrollView(child: body(ctx))),
-            if (actions != null) Padding(padding: const EdgeInsets.only(top: 12), child: actions(ctx)),
-          ]),
+      final kb = MediaQuery.viewInsetsOf(ctx).bottom;
+      final maxH = math.min(mq.size.height * .88, mq.size.height - kb - mq.padding.top - 12);
+      return Padding(
+        padding: EdgeInsets.only(bottom: kb),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: math.max(maxH, 160)),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(18, 10, 18, kb > 0 ? 12 : 22 + mq.padding.bottom),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Center(child: Container(width: 40, height: 5, margin: const EdgeInsets.only(bottom: 12), decoration: BoxDecoration(color: p.hair, borderRadius: BorderRadius.circular(9)))),
+              Flexible(
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+                  child: body(ctx),
+                ),
+              ),
+              if (actions != null) Padding(padding: const EdgeInsets.only(top: 12), child: actions(ctx)),
+            ]),
+          ),
         ),
       );
     },

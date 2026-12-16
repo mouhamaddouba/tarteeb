@@ -787,7 +787,7 @@ Future<void> showMealSheet(BuildContext context, String d, int i) async {
   final cur = s0.log.meals[d]?[slot.id];
   final custom = cur == null ? null : parseCustom(cur);
   final tCtl = TextEditingController(text: custom?.t ?? ''), kCtl = TextEditingController(text: custom == null || custom.kcal == 0 ? '' : '${custom.kcal}'), pCtl = TextEditingController(text: custom == null || custom.p == 0 ? '' : '${custom.p}');
-  var showCustom = custom != null;
+  var showCustom = custom != null, tapped = false;
   final r = await openSheet<String>(context, (ctx) {
     final p = Pal.ctx(ctx);
     return StatefulBuilder(builder: (ctx, set) {
@@ -838,14 +838,17 @@ Future<void> showMealSheet(BuildContext context, String d, int i) async {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: custom != null ? Pal.acc : Colors.transparent, width: 2)),
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
-            onTap: () => set(() => showCustom = true),
+            onTap: () => set(() {
+              showCustom = true;
+              tapped = true;
+            }),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text('أكلت شي تاني', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.ink)),
                 if (showCustom) ...[
                   const SizedBox(height: 8),
-                  TextField(controller: tCtl, autofocus: custom == null, decoration: dec('شو أكلت؟')),
+                  TextField(controller: tCtl, autofocus: custom == null || tapped, decoration: dec('شو أكلت؟')),
                   const SizedBox(height: 6),
                   Row(children: [
                     Expanded(child: TextField(controller: kCtl, keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly], decoration: dec('سعرات (اختياري)'))),
