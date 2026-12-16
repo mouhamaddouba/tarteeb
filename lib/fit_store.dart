@@ -35,6 +35,7 @@ class FitNotifier extends Notifier<FitState> {
   DocumentReference<Map<String, dynamic>>? _root;
   StreamSubscription? _metaSub, _planSub, _logSub;
   String? _planJson, _uid;
+  Map<String, dynamic>? _bundled; // assets/fitness.json
   Timer? _saveT, _offlineT;
   bool _pending = false;
 
@@ -66,9 +67,18 @@ class FitNotifier extends Notifier<FitState> {
       final cached = _sp!.getString('tarteeb.fitPlan');
       if (cached != null) p = jsonDecode(cached);
     } catch (_) {}
-    if (!validFit(p)) p = jsonDecode(await rootBundle.loadString('assets/fitness.json'));
+    _bundled = jsonDecode(await rootBundle.loadString('assets/fitness.json'));
+    if (!validFit(p) || _older(p)) p = _bundled;
     _setPlan(p!, upload: false);
     if (user != null) _cloud(user.uid);
+  }
+
+  /// The stored plan is the bundled plan at a lower version: replace it (the logs are keyed by id and stay).
+  bool _older(Map? p) {
+    final b = _bundled;
+    if (p == null || b == null || p['id'] != b['id']) return false;
+    final pv = p['v'] is num ? (p['v'] as num).toInt() : 0, bv = b['v'] is num ? (b['v'] as num).toInt() : 0;
+    return pv < bv;
   }
 
   FitLog _localLog(String id) {
@@ -109,7 +119,12 @@ class FitNotifier extends Notifier<FitState> {
             if (j is! String || j == _planJson) return;
             try {
               final p = jsonDecode(j);
-              if (validFit(p)) _setPlan(p, upload: false);
+              if (!validFit(p)) return;
+              if (_older(p)) {
+                _setPlan(_bundled!); // re-upload the newer bundled plan
+              } else {
+                _setPlan(p, upload: false);
+              }
             } catch (_) {}
           }, onError: (_) {});
         }
@@ -232,7 +247,7 @@ class FitNotifier extends Notifier<FitState> {
     }
   }
 
-  void setMeal(String d, String slot, String? v) {
+  void setMeal(String d, String slot, Object? v) {
     final m = state.log.meals.putIfAbsent(d, () => {});
     if (v == null) {
       m.remove(slot);

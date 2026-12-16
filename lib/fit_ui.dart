@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'ai.dart';
 import 'fit_logic.dart';
 import 'fit_store.dart';
 import 'logic.dart';
@@ -128,7 +129,7 @@ class FitStrip extends ConsumerWidget {
       today: s.today,
       data: (d) {
         final sc = d.compareTo(s.today) <= 0 || c.score(d) > 0 ? c.score(d) : 0;
-        return (p: d.compareTo(s.today) > 0 ? 0.0 : sc / 3, full: sc == 3 && d.compareTo(s.today) <= 0, late: false, moon: plan.isRamadan(d));
+        return (p: d.compareTo(s.today) > 0 ? 0.0 : sc / 3, full: sc == 3 && d.compareTo(s.today) <= 0, late: false, moon: false);
       },
       onTap: (d) => ref.read(fitProvider.notifier).select(d),
     );
@@ -305,12 +306,6 @@ class _FitDayViewState extends ConsumerState<FitDayView> with SingleTickerProvid
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
               Text(d == s.today ? 'اليوم · ${fmt(d)}' : fmt(d), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: p.ink)),
-              if (plan.isRamadan(d))
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
-                  decoration: BoxDecoration(color: Pal.amber.withValues(alpha: .14), borderRadius: BorderRadius.circular(99)),
-                  child: const Text('رمضان', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Pal.amber)),
-                ),
             ]),
             const SizedBox(height: 8),
             Wrap(spacing: 6, runSpacing: 6, children: [
@@ -724,40 +719,64 @@ void showTrainingSheet(BuildContext context, String d) {
     context,
     (ctx) => Consumer(builder: (ctx, ref, _) {
       final s = ref.watch(fitProvider), plan = s.plan!, p = Pal.ctx(ctx);
-      final L = plan.letter(d) ?? 'A', ram = plan.isRamadan(d), ses = plan.session;
-      final sets = ram ? (ses['rsets'] ?? ses['sets']) : ses['sets'];
+      final L = plan.letter(d) ?? 'A', ses = plan.session, gym = plan.gymFirst(d);
+      final sets = ses['sets'], coreSets = ses['coreSets'] ?? sets;
       final line = TextStyle(fontSize: 14, color: p.ink, height: 1.6);
+      final all = plan.workouts[L] ?? const <Ex>[];
+      final main = all.where((e) => !e.core).toList(), core = all.where((e) => e.core).toList();
+      final same = RegExp(r'^\s*نفس التمرين\s*$');
+      Widget exCard(Ex e, dynamic n) {
+        final hasGym = e.gym.isNotEmpty && !same.hasMatch(e.gym);
+        final titleS = TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.ink);
+        final tag = Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+          decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(6)),
+          child: Text(gym && hasGym ? e.gym : e.en, textDirection: TextDirection.ltr, style: TextStyle(fontFamily: 'monospace', fontFamilyFallback: const ['Consolas', 'Courier New'], fontSize: 13, color: p.ink)),
+        );
+        return Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(14)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              if (gym && hasGym) Text('بالنادي', style: titleS) else Text(e.ar, style: titleS),
+              tag,
+            ]),
+            Text('${bidi(e.reps)} × $n مجموعات', style: TextStyle(fontSize: 14, color: p.ink, fontWeight: FontWeight.w600)),
+            if (hasGym)
+              Text(gym ? 'بالبيت: ${e.ar} (${e.en})' : 'بالنادي: ${bidi(e.gym)}', style: TextStyle(fontSize: 13, color: p.mut)),
+            if (e.why.isNotEmpty) Text(e.why, style: TextStyle(fontSize: 13, color: p.mut)),
+            if (e.video.startsWith('https://')) LinkText('فيديو', e.video),
+          ]),
+        );
+      }
+
       return SelectionArea(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${plan.workoutName[L] ?? 'تمرين'} · ${fmt(d)}', style: h3(p)),
-          if (ram && '${ses['rnote'] ?? ''}'.isNotEmpty)
-            Padding(padding: const EdgeInsets.only(top: 4), child: Text('${ses['rnote']}', style: const TextStyle(fontSize: 14, color: Pal.amber, fontWeight: FontWeight.w600))),
+          if (gym && '${ses['gym'] ?? ''}'.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 4), child: Text('${ses['gym']}', style: const TextStyle(fontSize: 14, color: Pal.amber, fontWeight: FontWeight.w600, height: 1.5))),
           const SizedBox(height: 8),
           if ('${ses['warm'] ?? ''}'.isNotEmpty) Text('${ses['warm']}', style: line),
           const SizedBox(height: 10),
-          for (final e in plan.workouts[L] ?? const <Ex>[])
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(14)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  Text(e.ar, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.ink)),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                    decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(6)),
-                    child: Text(e.en, textDirection: TextDirection.ltr, style: TextStyle(fontFamily: 'monospace', fontFamilyFallback: const ['Consolas', 'Courier New'], fontSize: 13, color: p.ink)),
-                  ),
-                ]),
-                Text('${bidi(e.reps)} × $sets مجموعات', style: TextStyle(fontSize: 14, color: p.ink, fontWeight: FontWeight.w600)),
-                if (e.gym.isNotEmpty) Text('بالجيم: ${bidi(e.gym)}', style: TextStyle(fontSize: 13, color: p.mut)),
-                if (e.why.isNotEmpty) Text(e.why, style: TextStyle(fontSize: 13, color: p.mut)),
-                if (e.video.startsWith('https://')) LinkText('فيديو', e.video),
-              ]),
-            ),
+          for (final e in main) exCard(e, sets),
+          if (core.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('البطن', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.ink)),
+            if ('${ses['core'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2, bottom: 8), child: Text('${ses['core']}', style: hint(p))),
+            for (final e in core) exCard(e, coreSets),
+          ],
           for (final k in ['rest', 'stop', 'finish', 'short'])
             if ('${ses[k] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('• ${ses[k]}', style: line)),
+          if ('${ses['progress'] ?? ''}'.isNotEmpty)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(top: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: Pal.ok.withValues(alpha: .10), borderRadius: BorderRadius.circular(14)),
+              child: Text('${ses['progress']}', style: TextStyle(fontSize: 14, color: p.ink, height: 1.6)),
+            ),
         ]),
       );
     }),
@@ -779,15 +798,23 @@ void showTrainingSheet(BuildContext context, String d) {
 }
 
 /// Meal slot sheet. A choice closes it and opens the next empty slot (fast end-of-day fill).
+/// "أكلت شي تاني": type what you ate → pick from the built-in food list, or "احسبلي" (AI) → lines with a quantity stepper.
 Future<void> showMealSheet(BuildContext context, String d, int i) async {
   final container = ProviderScope.containerOf(context, listen: false);
-  final s0 = container.read(fitProvider), slots = s0.plan!.meals(d);
+  final s0 = container.read(fitProvider), plan = s0.plan!, slots = plan.meals(d);
   if (i < 0 || i >= slots.length) return;
   final slot = slots[i];
   final cur = s0.log.meals[d]?[slot.id];
-  final custom = cur == null ? null : parseCustom(cur);
-  final tCtl = TextEditingController(text: custom?.t ?? ''), kCtl = TextEditingController(text: custom == null || custom.kcal == 0 ? '' : '${custom.kcal}'), pCtl = TextEditingController(text: custom == null || custom.p == 0 ? '' : '${custom.p}');
-  var showCustom = custom != null, tapped = false;
+  final old = cur is String ? parseCustom(cur) : null; // "custom:<t>|<kcal>|<p>"
+  final cm = cur is Map ? CustomMeal.of(cur) : null;
+  final isCustom = cm != null || old != null;
+  final tCtl = TextEditingController(text: cm?.text ?? old?.t ?? '');
+  final lines = <MealLine>[
+    ...?cm?.lines,
+    if (old != null && (old.kcal > 0 || old.p > 0)) MealLine(old.t, '', 1, old.kcal.toDouble(), old.p.toDouble()),
+  ];
+  var showCustom = isCustom, tapped = false, busy = false;
+  String? aiMsg;
   final r = await openSheet<String>(context, (ctx) {
     final p = Pal.ctx(ctx);
     return StatefulBuilder(builder: (ctx, set) {
@@ -820,13 +847,80 @@ Future<void> showMealSheet(BuildContext context, String d, int i) async {
         );
       }
 
+      void save({bool est = true}) {
+        final text = tCtl.text.trim();
+        final ls = lines.where((l) => l.q > 0).toList();
+        if (text.isEmpty && ls.isEmpty) return;
+        container.read(fitProvider.notifier).setMeal(d, slot.id, CustomMeal(ls, text, est: est && ls.isNotEmpty).toJson());
+      }
+
+      Future<void> estimate() async {
+        final text = tCtl.text.trim();
+        if (text.isEmpty || busy) return;
+        set(() {
+          busy = true;
+          aiMsg = null;
+        });
+        try {
+          final got = await estimateFood(text);
+          if (!ctx.mounted) return;
+          set(() => lines.addAll(got));
+        } catch (_) {
+          if (lines.isEmpty) save(est: false); // keep the text, flagged est:false
+          if (!ctx.mounted) return;
+          set(() => aiMsg = 'ما قدرت احسب هلق');
+        }
+        set(() => busy = false);
+      }
+
+      Widget stepBtn(String t, VoidCallback on) => InkWell(
+            borderRadius: BorderRadius.circular(99),
+            onTap: on,
+            child: Container(
+              width: 30,
+              height: 30,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: p.hair)),
+              child: Text(t, style: numS(16, FontWeight.w700, p.ink)),
+            ),
+          );
+
+      Widget lineRow(int j) {
+        final l = lines[j];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(bidi(l.t), style: TextStyle(fontSize: 14, color: p.ink, fontWeight: FontWeight.w600)),
+                Text('${l.unit.isEmpty ? '' : '${bidi(l.unit)} · '}≈ ${l.totK.round()} سعرة · ${l.totP.round()} غ', style: TextStyle(fontSize: 12, color: p.mut)),
+              ]),
+            ),
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Row(children: [
+                stepBtn('−', () => set(() {
+                      l.q = l.q - .5;
+                      if (l.q <= 0) lines.removeAt(j);
+                    })),
+                SizedBox(width: 38, child: Center(child: Text(qty(l.q), style: numS(15, FontWeight.w700, p.ink)))),
+                stepBtn('+', () => set(() => l.q = l.q + .5)),
+              ]),
+            ),
+          ]),
+        );
+      }
+
       InputDecoration dec(String h) => InputDecoration(
             isDense: true,
             hintText: h,
             filled: true,
-            fillColor: p.card,
+            fillColor: p.bg,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
           );
+
+      final matches = showCustom ? searchFoods(plan.foods, tCtl.text) : const <Food>[];
+      final totK = lines.fold<double>(0, (a, l) => a + l.totK).round(), totP = lines.fold<double>(0, (a, l) => a + l.totP).round();
 
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(slot.name, style: h3(p)),
@@ -835,35 +929,63 @@ Future<void> showMealSheet(BuildContext context, String d, int i) async {
         for (final o in slot.opts) card(o),
         Material(
           color: p.card,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: custom != null ? Pal.acc : Colors.transparent, width: 2)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: isCustom ? Pal.acc : Colors.transparent, width: 2)),
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
-            onTap: () => set(() {
-              showCustom = true;
-              tapped = true;
-            }),
+            onTap: showCustom
+                ? null
+                : () => set(() {
+                      showCustom = true;
+                      tapped = true;
+                    }),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text('أكلت شي تاني', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.ink)),
                 if (showCustom) ...[
                   const SizedBox(height: 8),
-                  TextField(controller: tCtl, autofocus: custom == null || tapped, decoration: dec('شو أكلت؟')),
-                  const SizedBox(height: 6),
-                  Row(children: [
-                    Expanded(child: TextField(controller: kCtl, keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly], decoration: dec('سعرات (اختياري)'))),
-                    const SizedBox(width: 6),
-                    Expanded(child: TextField(controller: pCtl, keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly], decoration: dec('بروتين غ (اختياري)'))),
-                  ]),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: ActBtn('حفظ', pri: true, onTap: () {
-                      if (tCtl.text.trim().isEmpty) return;
-                      container.read(fitProvider.notifier).setMeal(d, slot.id, customValue(tCtl.text.trim(), int.tryParse(kCtl.text) ?? 0, int.tryParse(pCtl.text) ?? 0));
+                  TextField(
+                    controller: tCtl,
+                    autofocus: !isCustom || tapped,
+                    textInputAction: TextInputAction.search,
+                    decoration: dec('شو أكلت؟ مثلاً: سندويشة شاورما ونص كاسة لبن'),
+                    onChanged: (_) => set(() {}),
+                  ),
+                  if (matches.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 6, runSpacing: 6, children: [
+                      for (final f in matches)
+                        ActionChip(
+                          backgroundColor: p.bg,
+                          side: BorderSide(color: p.hair),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
+                          label: Text('+ ${f.t} · ${f.unit} · ${f.kcal.round()}', style: TextStyle(fontSize: 13, color: p.ink)),
+                          onPressed: () => set(() {
+                            final same = lines.where((l) => l.t == f.t && l.unit == f.unit).firstOrNull;
+                            if (same != null) {
+                              same.q += 1;
+                            } else {
+                              lines.add(MealLine.food(f));
+                            }
+                          }),
+                        ),
+                    ]),
+                  ],
+                  if (lines.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    for (var j = 0; j < lines.length; j++) lineRow(j),
+                    Text('المجموع ≈ $totK سعرة · $totP غ بروتين', style: numS(14, FontWeight.w700, p.ink)),
+                  ],
+                  if (aiMsg != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(aiMsg!, style: const TextStyle(fontSize: 14, color: Pal.amber, fontWeight: FontWeight.w600))),
+                  const SizedBox(height: 10),
+                  Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    ActBtn('ضيف', pri: true, onTap: () {
+                      if (tCtl.text.trim().isEmpty && lines.isEmpty) return;
+                      save();
                       Navigator.of(ctx).pop('next');
                     }),
-                  ),
+                    ActBtn(busy ? 'عم احسب…' : 'احسبلي ✨', onTap: estimate),
+                  ]),
                 ],
               ]),
             ),
@@ -884,8 +1006,6 @@ Future<void> showMealSheet(BuildContext context, String d, int i) async {
     });
   });
   tCtl.dispose();
-  kCtl.dispose();
-  pCtl.dispose();
   if (r != 'next' || !context.mounted) return;
   final s = container.read(fitProvider);
   for (var j = i + 1; j < slots.length; j++) {

@@ -1,4 +1,4 @@
-// Body tab: the cut plan (fitness-plan.json, v1) and the calculations on its logs. Pure Dart.
+// Body tab: the cut plan (fitness-plan.json, v2) and the calculations on its logs. Pure Dart.
 import 'logic.dart';
 
 const LMON = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
@@ -41,10 +41,14 @@ class Targets {
   }
 }
 
+const _coreIds = {'plank', 'revcrunch', 'deadbug', 'sideplank'};
+
 class Ex {
   final String id, ar, en, reps, gym, why, video;
+  final bool core; // shown in the "البطن" group at the end of the workout
   Ex(Map m)
       : id = '${m['id'] ?? ''}',
+        core = m['core'] == true || _coreIds.contains('${m['id']}'),
         ar = '${m['ar'] ?? ''}',
         en = '${m['en'] ?? ''}',
         reps = '${m['reps'] ?? ''}',
@@ -56,7 +60,10 @@ class Ex {
 class FitPlan {
   final Map<String, dynamic> raw;
   late final String id = raw['id'], title = '${raw['title'] ?? 'الجسم'}', start = raw['start'], end = raw['end'];
-  late final List<String> ramadan = raw['ramadan'] is List ? [for (final x in raw['ramadan']) '$x'] : const [];
+  late final int v = _i(raw['v']);
+  /// Until this date (inclusive) the workout sheet shows the gym alternative first.
+  late final String gymUntil = '${raw['gymUntil'] ?? ''}';
+  bool gymFirst(String d) => gymUntil.isNotEmpty && d.compareTo(gymUntil) <= 0;
   late final Map weight = raw['weight'] is Map ? raw['weight'] : const {};
   late final double wStart = _d(weight['start']), goal = _d(weight['goal']), stretch = _d(weight['stretch']);
   late final String wRule = '${weight['rule'] ?? ''}';
@@ -66,6 +73,7 @@ class FitPlan {
         if (c is List && c.length >= 2) ('${c[0]}', _d(c[1]))
   ]..sort((a, b) => a.$1.compareTo(b.$1));
   late final Map session = raw['session'] is Map ? raw['session'] : const {};
+  late final List<Food> foods = [for (final x in (raw['foods'] as List? ?? const [])) if (x is Map) Food.of(x)];
   late final List<Opt> extras = [for (final x in (raw['extras'] as List? ?? const [])) Opt.of(x)];
   late final List<String> rules = [for (final x in (raw['rules'] as List? ?? const [])) '$x'];
   late final List<String> plate = [for (final x in (raw['plate'] as List? ?? const [])) '$x'];
@@ -77,8 +85,8 @@ class FitPlan {
     }
     return out;
   }();
-  late final List<Slot> _meals = _slots(raw['meals']), _rmeals = _slots(raw['rmeals']);
-  late final Targets _t = Targets.of(raw['targets']), _rt = Targets.of(raw['rtargets'] ?? raw['targets']);
+  late final List<Slot> _meals = _slots(raw['meals']);
+  late final Targets _t = Targets.of(raw['targets']);
   late final Map<String, List<Ex>> workouts = {
     if (raw['workouts'] is Map)
       for (final e in (raw['workouts'] as Map).entries) '${e.key}': [for (final x in (e.value['ex'] as List? ?? const [])) Ex(x)]
@@ -97,12 +105,12 @@ class FitPlan {
             Slot('${e.key}', '${e.value['name'] ?? e.key}', '${e.value['time'] ?? ''}', [for (final o in (e.value['opts'] as List? ?? const [])) Opt.of(o)])
       ];
 
-  bool isRamadan(String d) => ramadan.length >= 2 && d.compareTo(ramadan[0]) >= 0 && d.compareTo(ramadan[1]) <= 0;
-  List<Slot> meals(String d) => isRamadan(d) && _rmeals.isNotEmpty ? _rmeals : _meals;
-  Targets targets(String d) => isRamadan(d) ? _rt : _t;
+  // Ramadan gets its own plan later: no meal/target/week switching here.
+  List<Slot> meals(String d) => _meals;
+  Targets targets(String d) => _t;
 
   DayCfg cfg(String d) {
-    final wk = isRamadan(d) && raw['rweek'] is Map ? raw['rweek'] : raw['week'];
+    final wk = raw['week'];
     final m = wk is Map ? wk[_wkKey[jsDay(pd(d))]] : null;
     if (m is! Map) return DayCfg('off', 0, 0, '', false);
     return DayCfg('${m['w'] ?? 'off'}', _i(m['steps']), _i(m['min']), '${m['note'] ?? ''}', m['opt'] == true);
@@ -140,10 +148,11 @@ class FitLog {
   final Map<String, double> weights, water;
   final Map<String, String> train;
   final Map<String, int> steps;
-  final Map<String, Map<String, String>> meals;
+  /// slot value: an option id, an old "custom:<t>|<kcal>|<p>" string, or {custom: [...], text, est?}.
+  final Map<String, Map<String, Object>> meals;
   final Map<String, List<String>> extras;
   final Map<String, bool> closed;
-  FitLog({Map<String, double>? weights, Map<String, double>? water, Map<String, String>? train, Map<String, int>? steps, Map<String, Map<String, String>>? meals, Map<String, List<String>>? extras, Map<String, bool>? closed})
+  FitLog({Map<String, double>? weights, Map<String, double>? water, Map<String, String>? train, Map<String, int>? steps, Map<String, Map<String, Object>>? meals, Map<String, List<String>>? extras, Map<String, bool>? closed})
       : weights = weights ?? {},
         water = water ?? {},
         train = train ?? {},
@@ -159,7 +168,10 @@ class FitLog {
       water: {for (final e in m('water').entries) '${e.key}': _d(e.value)},
       train: {for (final e in m('train').entries) '${e.key}': '${e.value}'},
       steps: {for (final e in m('steps').entries) '${e.key}': _i(e.value)},
-      meals: {for (final e in m('meals').entries) if (e.value is Map) '${e.key}': {for (final s in (e.value as Map).entries) '${s.key}': '${s.value}'}},
+      meals: {
+        for (final e in m('meals').entries)
+          if (e.value is Map) '${e.key}': {for (final s in (e.value as Map).entries) '${s.key}': s.value is Map ? CustomMeal.of(s.value).toJson() : '${s.value}'}
+      },
       extras: {for (final e in m('extras').entries) if (e.value is List) '${e.key}': [for (final x in e.value as List) '$x']},
       closed: {for (final e in m('closed').entries) if (e.value == true) '${e.key}': true},
     );
@@ -169,7 +181,7 @@ class FitLog {
         'weights': Map.of(weights),
         'train': Map.of(train),
         'steps': Map.of(steps),
-        'meals': {for (final e in meals.entries) e.key: Map.of(e.value)},
+        'meals': {for (final e in meals.entries) e.key: {for (final s in e.value.entries) s.key: s.value is Map ? Map.of(s.value as Map) : s.value}},
         'extras': {for (final e in extras.entries) e.key: List.of(e.value)},
         'water': Map.of(water),
         'closed': Map.of(closed),
@@ -183,7 +195,90 @@ Opt? parseCustom(String v) {
   return Opt(v, parts[0], parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0, parts.length > 2 ? int.tryParse(parts[2]) ?? 0 : 0);
 }
 
-String customValue(String text, int kcal, int p) => 'custom:${text.replaceAll('|', '/')}|$kcal|$p';
+// ---------- foods + custom meals ----------
+double _r1(num v) => (v * 10).round() / 10;
+
+/// A food from `foods` in fitness-plan.json: kcal and p are for one `unit`.
+class Food {
+  final String id, t, unit, tags;
+  final double kcal, p;
+  late final String key = normAr('$t $tags');
+  Food(this.id, this.t, this.unit, this.kcal, this.p, this.tags);
+  static Food of(Map m) => Food('${m['id'] ?? ''}', '${m['t'] ?? ''}', '${m['unit'] ?? ''}', _d(m['kcal']), _d(m['p']), '${m['tags'] ?? ''}');
+}
+
+/// Ignore tashkeel and tatweel; أ/إ/آ → ا, ة → ه, ى → ي.
+String normAr(String s) => s
+    .replaceAll(RegExp('[\u064B-\u0652\u0670\u0640]'), '')
+    .replaceAll(RegExp('[أإآٱ]'), 'ا')
+    .replaceAll('ة', 'ه')
+    .replaceAll('ى', 'ي')
+    .toLowerCase()
+    .trim();
+
+const _stop = {'نص', 'ربع', 'تلت', 'كاسه', 'كاس', 'صحن', 'حبه', 'حبتين', 'معلقه', 'ملعقه', 'مع', 'شي', 'شوي', 'كمان', 'اكلت', 'بدون', 'قطعه', 'سندويشه', 'علبه', 'رغيف', 'كبير', 'صغير'};
+
+/// Foods matching what was typed: every word (2+ letters, leading و dropped) is a search term;
+/// more matching words rank higher, then a match at the start of the name.
+List<Food> searchFoods(List<Food> foods, String q, {int max = 6}) {
+  final words = <String>[];
+  for (var w in normAr(q).split(RegExp(r'[\s،,+\-/]+'))) {
+    if (w.length > 2 && w.startsWith('و')) w = w.substring(1);
+    if (w.length >= 2 && !_stop.contains(w)) words.add(w);
+  }
+  // Unit words count only when they are the whole query ("رغيف" alone finds bread).
+  if (words.isEmpty) {
+    final w = normAr(q);
+    if (w.length >= 2) words.add(w);
+  }
+  if (words.isEmpty) return const [];
+  final scored = <(Food, int)>[];
+  for (final f in foods) {
+    var sc = 0;
+    for (final w in words) {
+      if (f.key.contains(w)) sc += f.key.startsWith(w) ? 3 : 2;
+    }
+    if (sc > 0) scored.add((f, sc));
+  }
+  scored.sort((a, b) => b.$2 - a.$2);
+  return [for (final x in scored.take(max)) x.$1];
+}
+
+/// One line of a custom meal. kcal and p are per unit; q is the quantity (0.5 steps).
+class MealLine {
+  String t, unit;
+  double q, kcal, p;
+  MealLine(this.t, this.unit, this.q, this.kcal, this.p);
+  factory MealLine.food(Food f) => MealLine(f.t, f.unit, 1, f.kcal, f.p);
+  double get totK => kcal * q;
+  double get totP => p * q;
+  /// Stored as {t, unit, q, kcal, p} with kcal/p for the whole line.
+  Map<String, Object> toJson() => {'t': t, 'unit': unit, 'q': q, 'kcal': _r1(totK), 'p': _r1(totP)};
+  static MealLine of(Map m) {
+    final q = _d(m['q']) <= 0 ? 1.0 : _d(m['q']);
+    return MealLine('${m['t'] ?? ''}', '${m['unit'] ?? ''}', q, _d(m['kcal']) / q, _d(m['p']) / q);
+  }
+}
+
+/// {custom: [MealLine…], text, est?}; est:false = not calculated (shown in the week summary).
+class CustomMeal {
+  final List<MealLine> lines;
+  final String text;
+  final bool est;
+  CustomMeal(this.lines, this.text, {this.est = true});
+  static CustomMeal of(dynamic m) => CustomMeal(
+        [for (final x in (m is Map && m['custom'] is List ? m['custom'] as List : const [])) if (x is Map) MealLine.of(x)],
+        m is Map ? '${m['text'] ?? ''}' : '',
+        est: !(m is Map && m['est'] == false),
+      );
+  Map<String, Object> toJson() => {'custom': [for (final l in lines) l.toJson()], 'text': text, if (!est) 'est': false};
+  int get kcal => lines.fold<double>(0, (a, l) => a + l.totK).round();
+  int get p => lines.fold<double>(0, (a, l) => a + l.totP).round();
+  String get label => text.isNotEmpty ? text : lines.map((l) => l.t).join(' + ');
+  Opt get opt => Opt('custom', label, kcal, p);
+}
+
+String qty(double q) => q % 1 == 0 ? q.toInt().toString() : q.toStringAsFixed(1);
 
 String kg(double v) => v.toStringAsFixed(1);
 
@@ -196,8 +291,16 @@ class FitCalc {
   Opt? chosen(String d, Slot s) {
     final v = log.meals[d]?[s.id];
     if (v == null) return null;
-    return parseCustom(v) ?? s.opts.where((o) => o.id == v).firstOrNull;
+    if (v is Map) return CustomMeal.of(v).opt;
+    return parseCustom('$v') ?? s.opts.where((o) => o.id == v).firstOrNull;
   }
+
+  /// Custom meals saved without a calculation, as "date · slot: text".
+  List<String> uncounted(List<String> days) => [
+        for (final d in days)
+          for (final s in plan.meals(d))
+            if (log.meals[d]?[s.id] case final Map m when m['est'] == false) '$d · ${s.name}: ${CustomMeal.of(m).label}'
+      ];
 
   List<Opt> extrasOf(String d) => [for (final id in log.extras[d] ?? const <String>[]) ...plan.extras.where((x) => x.id == id)];
 
@@ -295,6 +398,7 @@ class FitCalc {
       'الأيام المسكّرة: ${closed.length}'
           '${closed.isEmpty ? '' : ' · متوسط السعرات ≈ ${avg([for (final x in closed) kcal(x)])} · البروتين ≈ ${avg([for (final x in closed) protein(x)])} غ'}',
       'أكلات خارج الخطة: $extras',
+      if (uncounted(days).isNotEmpty) 'أكلات بدون حساب:\n${uncounted(days).map((x) => '  - $x').join('\n')}',
       'ثبات الوزن أسبوعين: ${plateau(b) ? 'نعم' : 'لا'}',
     ].join('\n');
   }
