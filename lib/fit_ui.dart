@@ -865,7 +865,8 @@ Future<void> showMealSheet(BuildContext context, String d, int i) async {
           final got = await estimateFood(text);
           if (!ctx.mounted) return;
           set(() => lines.addAll(got));
-        } catch (_) {
+        } catch (e) {
+          debugPrint('tarteeb.ai: $e');
           if (lines.isEmpty) save(est: false); // keep the text, flagged est:false
           if (!ctx.mounted) return;
           set(() => aiMsg = 'ما قدرت احسب هلق');
